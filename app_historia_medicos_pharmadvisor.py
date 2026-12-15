@@ -433,6 +433,13 @@ def evaluate_transitions_for_physician(df_u):
     df_u["_Obj_Generico"] = df_u["Objetivo"].apply(is_generic_objective) if "Objetivo" in df_u.columns else True
     df_u["_Actitud_Clas"] = df_u["Actitud_Comentario"].apply(classify_attitude) if "Actitud_Comentario" in df_u.columns else "Sin registro"
 
+    # Evaluar calidad de objetivos del historial del medico con las reglas SMART/logistica/duplicidad
+    df_u, _ = evaluar_calidad_objetivos_medico(
+        df_u,
+        col_objetivo="Objetivo",
+        col_representante="Representante",
+    )
+
     transitions = []
     for idx in range(len(df_u)):
         curr = df_u.iloc[idx]
@@ -440,6 +447,9 @@ def evaluate_transitions_for_physician(df_u):
             estado = "No evaluable"
             motivo = "Primera visita del período"
             obj_prev = ""
+            smart_prev_pts = np.nan
+            cal_prev_txt = ""
+            dup_prev = False
         else:
             prev = df_u.iloc[idx - 1]
             obj_prev = str(prev.get("Objetivo", "") or "").strip()
@@ -447,9 +457,28 @@ def evaluate_transitions_for_physician(df_u):
             rep_curr = str(curr.get("Representante", "") or "").strip()
             cambio_rep = norm_text(rep_prev) != norm_text(rep_curr)
 
-            if prev.get("_Obj_Generico", True):
+            smart_prev_pts = int(prev.get("Smart_Puntaje", 0) or 0)
+            cal_prev_txt = str(prev.get("Calidad_Redaccion_Obj", "") or "")
+            dup_prev = bool(prev.get("Es_Obj_Duplicado", False))
+            alertas_prev = prev.get("Alertas_Calidad_Obj", []) or []
+
+            # Penalizacion / NO EVALUACION si el objetivo previo no cumple reglas de calidad:
+            # - Puntaje SMART bajo (< 3)
+            # - Confunde actividad logistica con objetivo
+            # - Objetivo repetido (copy-paste) en el historial
+            # - Objetivo generico o vacio
+            if prev.get("_Obj_Generico", True) or smart_prev_pts < 3 or dup_prev or "Confunde Actividad" in cal_prev_txt:
                 estado = "No evaluable"
-                motivo = "Objetivo de visita previa genérico o no SMART"
+                razones_no_eval = []
+                if prev.get("_Obj_Generico", True) or smart_prev_pts < 3:
+                    razones_no_eval.append(f"Objetivo previo de baja calidad (SMART {smart_prev_pts}/5)")
+                if "Confunde Actividad" in cal_prev_txt:
+                    razones_no_eval.append("confunde actividad logística con objetivo")
+                if dup_prev:
+                    razones_no_eval.append("objetivo previo repetido/copy-paste")
+                if not razones_no_eval and alertas_prev:
+                    razones_no_eval.append(str(alertas_prev[0]))
+                motivo = "No evaluable por calidad de objetivo previo: " + "; ".join(razones_no_eval)
             elif not curr.get("_Com_Norm", "") or curr.get("_Com_Repetido", False):
                 estado = "No evaluable"
                 motivo = "Comentario actual vacío o repetido (copy-paste)"
@@ -496,6 +525,8 @@ def evaluate_transitions_for_physician(df_u):
                 "Comentario": str(curr.get("Comentario", "") or "").strip(),
                 "Objetivo_Actual": str(curr.get("Objetivo", "") or "").strip(),
                 "Objetivo_Previo": obj_prev,
+                "Smart_Prev_Puntaje": smart_prev_pts,
+                "Calidad_Prev_Obj": cal_prev_txt,
                 "Estado_Alineacion": estado,
                 "Motivo_Alineacion": motivo,
             }
@@ -535,7 +566,198 @@ def compute_all_transitions_summary(df_unique_visits, cycles_tuple):
     return df_all_t, agg_med
 
 
-def generate_physician_year_story(med_row, df_trans, cycles_sel):
+
+# ==============================================================================
+# EVALUACION DE CALIDAD DE OBJETIVOS (SMART, LOGISTICA VS COMPORTAMIENTO, DUP)
+# ==============================================================================
+PALABRAS_PROHIBIDAS_OBJ = [
+    "", "-", "nan", "none", "nat", "0", "ok", "bien",
+]
+
+PALABRAS_ACTIVIDADES = [
+    "entregar", "visitar", "saludar", "llamar",
+    "dejar", "muestra", "material", "obsequio",
+]
+
+KEYWORDS_SPECIFIC = [
+    "producto", "estudio", "portafolio", "tratamiento", "dosis",
+    "pacientes", "protocolo", "receta", "prescrip",
+]
+
+KEYWORDS_MEASURABLE = [
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+    "aumentar", "incrementar", "reducir", "veces",
+    "pacientes", "semanales", "mensuales",
+]
+
+KEYWORDS_RELEVANT = [
+    "iniciar", "reiniciar", "aumentar", "sostener", "mantener",
+    "reemplazar", "posicionar", "evaluar", "prescripción",
+    "uso", "guía", "institucional",
+]
+
+KEYWORDS_TIMEBOUND = [
+    "próxima visita", "proxima visita", "mes", "trimestre",
+    "junio", "julio", "agosto", "septiembre", "octubre",
+    "noviembre", "diciembre", "fecha", "próximo",
+]
+
+KEYWORDS_COMPORTAMENTALES_OBJ = [
+    "iniciar", "reiniciar", "aumentar", "sostener", "mantener",
+    "reemplazar", "posicionar", "evaluar", "prescripción", "uso",
+]
+
+
+def evaluar_smart_objetivo(texto_objetivo) -> dict:
+    txt = "" if texto_objetivo is None or pd.isna(texto_objetivo) else str(texto_objetivo).strip()
+    t_low = txt.lower().strip()
+
+    if t_low in PALABRAS_PROHIBIDAS_OBJ or len(txt) < 8:
+        return {
+            "Smart_Puntaje": 0,
+            "Smart_Nivel": "No Definido / Vacío",
+            "Smart_Detalle": "S(-), M(-), A(-), R(-), T(-)",
+            "Calidad_Redaccion_Obj": "Alerta: Sin Objetivo Definido",
+            "Justificacion_Redaccion_Obj": "El campo de objetivo está vacío, es demasiado corto o no especifica el comportamiento esperado.",
+            "Alertas_Calidad_Obj": ["Sin objetivo o redacción insuficiente (< 8 caracteres)"],
+        }
+
+    puntos = 0
+    detalles = []
+    alertas = []
+
+    if any(w in t_low for w in KEYWORDS_SPECIFIC):
+        puntos += 1
+        detalles.append("S(+)")
+    else:
+        detalles.append("S(-)")
+        alertas.append("Falta foco clínico/producto específico (S)")
+
+    if any(w in t_low for w in KEYWORDS_MEASURABLE):
+        puntos += 1
+        detalles.append("M(+)")
+    else:
+        detalles.append("M(-)")
+        alertas.append("Sin criterio cuantificable o frecuencia (M)")
+
+    es_actividad_logistica = any(t_low.startswith(act) for act in PALABRAS_ACTIVIDADES)
+    if not es_actividad_logistica:
+        puntos += 1
+        detalles.append("A(+)")
+    else:
+        detalles.append("A(-) [Confunde Actividad Logística]")
+        alertas.append("Confunde actividad logística con objetivo comportamental (A)")
+
+    tiene_comportamiento = any(w in t_low for w in KEYWORDS_RELEVANT)
+    if tiene_comportamiento:
+        puntos += 1
+        detalles.append("R(+)")
+    else:
+        detalles.append("R(-)")
+        alertas.append("Falta verbo/acción de cambio prescriptivo o posicionamiento (R)")
+
+    if any(w in t_low for w in KEYWORDS_TIMEBOUND):
+        puntos += 1
+        detalles.append("T(+)")
+    else:
+        detalles.append("T(-)")
+        alertas.append("Sin horizonte temporal definido (T)")
+
+    if puntos <= 2:
+        nivel_smart = "0-2 Puntos: Bajo"
+    elif puntos <= 4:
+        nivel_smart = "3-4 Puntos: Aceptable"
+    else:
+        nivel_smart = "5 Puntos: Excelente (SMART)"
+
+    if es_actividad_logistica:
+        calidad_redaccion = "Alerta: Confunde Actividad con Objetivo"
+        justificacion_redaccion = "Describe una tarea logística en lugar de definir un comportamiento clínico SMART."
+    elif any(w in t_low for w in KEYWORDS_COMPORTAMENTALES_OBJ):
+        calidad_redaccion = "Alta Calidad (Comportamental SMART)"
+        justificacion_redaccion = "El objetivo está formulado como un cambio de comportamiento prescriptivo."
+    else:
+        calidad_redaccion = "Regular (Objetivo Poco Específico)"
+        justificacion_redaccion = "El objetivo menciona una intención pero carece de precisión conductual o clínica."
+
+    return {
+        "Smart_Puntaje": puntos,
+        "Smart_Nivel": nivel_smart,
+        "Smart_Detalle": ", ".join(detalles),
+        "Calidad_Redaccion_Obj": calidad_redaccion,
+        "Justificacion_Redaccion_Obj": justificacion_redaccion,
+        "Alertas_Calidad_Obj": alertas,
+    }
+
+
+def evaluar_calidad_objetivos_medico(
+    df_medico: pd.DataFrame,
+    col_objetivo: str = "Objetivo_Actual",
+    col_representante: str = "Representante",
+    min_longitud_dup: int = 6,
+) -> tuple[pd.DataFrame, dict]:
+    df_out = df_medico.copy()
+
+    if col_objetivo not in df_out.columns:
+        df_out[col_objetivo] = ""
+
+    eval_rows = df_out[col_objetivo].apply(evaluar_smart_objetivo)
+    df_eval = pd.DataFrame(list(eval_rows), index=df_out.index)
+
+    obj_clean = df_out[col_objetivo].fillna("").astype(str).str.strip().str.lower()
+
+    if col_representante in df_out.columns:
+        group_keys = [col_representante, "_Obj_Clean_Tmp"]
+        df_tmp = pd.DataFrame({
+            col_representante: df_out[col_representante].fillna("").astype(str).str.strip(),
+            "_Obj_Clean_Tmp": obj_clean,
+        }, index=df_out.index)
+        conteo_dup = df_tmp.groupby(group_keys)["_Obj_Clean_Tmp"].transform("count")
+    else:
+        conteo_dup = obj_clean.map(obj_clean.value_counts())
+
+    es_duplicado = (
+        (~obj_clean.isin(PALABRAS_PROHIBIDAS_OBJ))
+        & (obj_clean.str.len() >= min_longitud_dup)
+        & (conteo_dup > 1)
+    )
+
+    df_eval["Es_Obj_Duplicado"] = es_duplicado
+    df_eval["Repeticiones_Obj"] = conteo_dup.astype(int)
+
+    def _agregar_alerta_dup(row):
+        lista = list(row["Alertas_Calidad_Obj"])
+        if row["Es_Obj_Duplicado"]:
+            lista.append(f"Objetivo repetido ({int(row['Repeticiones_Obj'])} veces) [Copy-Paste]")
+        return " | ".join(lista) if lista else "Sin alertas de calidad"
+
+    df_eval["Alertas_Calidad_Obj_Texto"] = df_eval.apply(_agregar_alerta_dup, axis=1)
+
+    for col in df_eval.columns:
+        df_out[col] = df_eval[col]
+
+    total_visitas = len(df_out)
+    puntaje_promedio = round(float(df_out["Smart_Puntaje"].mean()), 2) if total_visitas > 0 else 0.0
+    cant_excelentes = int((df_out["Smart_Puntaje"] == 5).sum())
+    cant_aceptables = int(((df_out["Smart_Puntaje"] >= 3) & (df_out["Smart_Puntaje"] < 5)).sum())
+    cant_bajos = int((df_out["Smart_Puntaje"] <= 2).sum())
+    cant_duplicados = int(df_out["Es_Obj_Duplicado"].sum())
+
+    resumen = {
+        "total_objetivos_evaluados": total_visitas,
+        "puntaje_smart_promedio": puntaje_promedio,
+        "pct_smart_excelente": round(cant_excelentes / total_visitas * 100, 1) if total_visitas else 0.0,
+        "cant_smart_excelente": cant_excelentes,
+        "cant_smart_aceptable": cant_aceptables,
+        "cant_smart_bajo": cant_bajos,
+        "cant_objetivos_duplicados": cant_duplicados,
+        "pct_objetivos_duplicados": round(cant_duplicados / total_visitas * 100, 1) if total_visitas else 0.0,
+    }
+
+    return df_out, resumen
+
+
+def generate_physician_year_story(med_row, df_trans, cycles_sel, calidad_resumen=None):
     nombre = str(med_row.get("Nombre", "Médico") or "Médico").strip()
     codigo = str(med_row.get("Código", "-") or "-").strip()
     esp = str(med_row.get("Especialidad", "-") or "-").strip()
@@ -620,7 +842,7 @@ def generate_physician_year_story(med_row, df_trans, cycles_sel):
         pct_cierre = 0
         cierre_frase = (
             f"De <strong>{len(df_trans)} visitas</strong>, <strong>{n_no_eval}</strong> no permitieron auditar el cierre del objetivo anterior "
-            f"(por ser la primera visita, tener objetivo previo genérico o comentarios repetidos/vacíos)."
+            f"(por ser la primera visita, tener objetivo previo con baja calidad SMART/actividad logística/duplicado o comentarios repetidos/vacíos)."
         )
         estado_tag = "Base no evaluable"
         estado_tone = "neu"
@@ -665,11 +887,28 @@ def generate_physician_year_story(med_row, df_trans, cycles_sel):
     )
     cierre_html = f"{cierre_frase} {cierre_detalle} {act_frase}"
 
+    calidad_html = ""
+    if calidad_resumen and calidad_resumen.get("total_objetivos_evaluados", 0) > 0:
+        prom_s = calidad_resumen.get("puntaje_smart_promedio", 0.0)
+        n_exc = calidad_resumen.get("cant_smart_excelente", 0)
+        n_acep = calidad_resumen.get("cant_smart_aceptable", 0)
+        n_bajo = calidad_resumen.get("cant_smart_bajo", 0)
+        n_dup = calidad_resumen.get("cant_objetivos_duplicados", 0)
+        tot_o = calidad_resumen.get("total_objetivos_evaluados", 0)
+        calidad_html = (
+            f"Calidad de redacción de objetivos (SMART 0-5): promedio <strong>{prom_s:.2f}/5</strong> "
+            f"en <strong>{tot_o}</strong> objetivos (<strong>{n_exc}</strong> excelentes, <strong>{n_acep}</strong> aceptables, "
+            f"<strong>{n_bajo}</strong> bajos"
+            + (f" y <strong>{n_dup}</strong> repetidos/copy-paste" if n_dup > 0 else "")
+            + ")."
+        )
+
     return {
         "headline": f"Historia Anual · {nombre} ({codigo})",
         "prio": prio,
         "cobertura_html": cobertura_html,
         "cierre_html": cierre_html,
+        "calidad_html": calidad_html,
         "estado_tag": estado_tag,
         "estado_tone": estado_tone,
         "action_html": accion_html,
@@ -912,7 +1151,14 @@ with tab_ficha:
                 ].copy()
 
         df_trans = evaluate_transitions_for_physician(df_m_u)
-        story_obj = generate_physician_year_story(med_row, df_trans, cycles_sel)
+        calidad_resumen = {}
+        if len(df_trans) > 0:
+            df_trans, calidad_resumen = evaluar_calidad_objetivos_medico(
+                df_trans,
+                col_objetivo="Objetivo_Actual",
+                col_representante="Representante",
+            )
+        story_obj = generate_physician_year_story(med_row, df_trans, cycles_sel, calidad_resumen=calidad_resumen)
 
         _tone_cls = {
             "ok": "badge-ok",
@@ -940,6 +1186,7 @@ with tab_ficha:
                         <div class="story-label">Cierre de Objetivo Anterior y Actitud</div>
                         <div class="story-text">{story_obj["cierre_html"]}</div>
                     </div>
+                    {f'<div class="story-block"><div class="story-label">Calidad de Objetivos Planteados (SMART)</div><div class="story-text">{story_obj["calidad_html"]}</div></div>' if story_obj.get("calidad_html") else ''}
                 </div>
                 <div class="story-action">
                     <div class="story-label" style="color:#F9A8D4;margin-bottom:3px;">Próxima Visita</div>
@@ -1028,7 +1275,8 @@ with tab_ficha:
                 fig_med_al.update_layout(paper_bgcolor="#1C202C", plot_bgcolor="#273044", height=300, showlegend=False)
                 st.plotly_chart(fig_med_al, use_container_width=True)
 
-            st.dataframe(df_trans.drop(columns=["Actitud_Nivel"]), use_container_width=True, hide_index=True)
+            cols_drop = [c for c in ["Actitud_Nivel", "Alertas_Calidad_Obj"] if c in df_trans.columns]
+            st.dataframe(df_trans.drop(columns=cols_drop), use_container_width=True, hide_index=True)
         else:
             st.info("No hay visitas registradas en los reportes detallados para este médico en los ciclos seleccionados.")
 
