@@ -18,20 +18,26 @@ st.set_page_config(
 
 st.markdown(
     """
-    <style>
-    .stApp { background-color: #1E2433; color: #F5F7FA; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        <style>
+    .stApp { background-color: #181D2A; color: #F1F5F9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     .ph-header { padding-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,0.12); margin-bottom: 18px; }
     .ph-title { color: #E6007E; font-size: 28px; font-weight: 700; margin: 0; }
-    .ph-sub { color: #A0AEC0; font-size: 13px; }
-    .story-card { background: #232B3E; border-left: 5px solid #E6007E; border-radius: 10px; padding: 14px 16px; margin: 12px 0 16px 0; }
-    .story-title { font-size: 16px; font-weight: 700; color: #F8FAFC; margin-bottom: 6px; }
-    .story-body { font-size: 14px; line-height: 1.55; color: #E2E8F0; margin-bottom: 10px; }
-    .story-action { font-size: 13px; color: #FBB6CE; background: rgba(230,0,126,0.14); padding: 8px 12px; border-radius: 8px; }
-    .cycle-card { background: #273044; border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
-    .badge-ok { background: #1E6F50; color: #D4F8E8; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-    .badge-warn { background: #8A5A00; color: #FFF3CD; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-    .badge-bad { background: #8B1E24; color: #FADBD8; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-    .badge-neu { background: #3B465E; color: #E2E8F0; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .ph-sub { color: #94A3B8; font-size: 13px; }
+    .story-card { background: linear-gradient(145deg, #21293C 0%, #1C2333 100%); border: 1px solid rgba(148,163,184,0.18); border-left: 5px solid #E6007E; border-radius: 12px; padding: 16px 18px; margin: 14px 0 18px 0; box-shadow: 0 8px 24px rgba(0,0,0,0.22); }
+    .story-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid rgba(148,163,184,0.14); }
+    .story-title { font-size: 17px; font-weight: 700; color: #F8FAFC; margin: 0; }
+    .story-badges { display: flex; align-items: center; gap: 8px; }
+    .story-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+    .story-block { background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(148,163,184,0.12); border-radius: 9px; padding: 10px 13px; }
+    .story-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #94A3B8; font-weight: 700; margin-bottom: 4px; }
+    .story-text { font-size: 14px; line-height: 1.55; color: #E2E8F0; }
+    .story-action { font-size: 13.5px; line-height: 1.5; color: #FCE7F3; background: rgba(230,0,126,0.16); border: 1px solid rgba(230,0,126,0.35); padding: 10px 13px; border-radius: 9px; }
+    .cycle-card { background: #222B3F; border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; padding: 11px 12px; margin-bottom: 8px; }
+    .badge-ok { background: #14532D; color: #DCFCE7; border: 1px solid #22C55E; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge-warn { background: #78350F; color: #FEF3C7; border: 1px solid #F59E0B; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge-bad { background: #7F1D1D; color: #FEE2E2; border: 1px solid #EF4444; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge-neu { background: #334155; color: #E2E8F0; border: 1px solid #64748B; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge-prio { background: #312E81; color: #E0E7FF; border: 1px solid #818CF8; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -554,25 +560,26 @@ def generate_physician_year_story(med_row, df_trans, cycles_sel):
 
     if c_act > 0:
         frec_frase = (
-            f"sumó **{vis_tot} visitas reales** frente a **{cts_tot} contactos activos** en {c_act} ciclos con actividad "
-            f"(**{pct_eff:.1f}%** de cumplimiento efectivo; **{c_cumpl}/{c_act}** ciclos cumplidos"
-            + (f" y **{c_sin}** sin visita" if c_sin > 0 else "")
+            f"sumó <strong>{vis_tot} visitas reales</strong> frente a <strong>{cts_tot} contactos activos</strong> en {c_act} ciclos con actividad "
+            f"(<strong>{pct_eff:.1f}%</strong> de cumplimiento efectivo; <strong>{c_cumpl}/{c_act}</strong> ciclos cumplidos"
+            + (f" y <strong>{c_sin}</strong> sin visita" if c_sin > 0 else "")
             + ")"
         )
     else:
         frec_frase = (
-            f"registró **{vis_tot} visitas reales** en los reportes detallados sin contactos activos positivos "
+            f"registró <strong>{vis_tot} visitas reales</strong> en los reportes detallados sin contactos activos positivos "
             f"reportados en el marco"
         )
 
     if df_trans is None or len(df_trans) == 0:
         return {
-            "headline": f"Historia Anual · {nombre} ({codigo}) — Prioridad {prio}",
-            "story": (
-                f"En **{rango_ciclos}**, **{nombre}** (*{esp}*, Cat. **{cat}**, rep. **{rep}**, zona **{zona}**) "
-                f"{frec_frase}. No hay visitas detalladas en el período seleccionado para auditar el cierre del objetivo anterior."
-            ),
-            "action": f"Prioridad **{prio}**: definir un objetivo claro desde la próxima visita para **{nombre}** y asegurar su cierre en la siguiente.",
+            "headline": f"Historia Anual · {nombre} ({codigo})",
+            "prio": prio,
+            "cobertura_html": f"En <strong>{rango_ciclos}</strong>, <strong>{nombre}</strong> (<em>{esp}</em> · Cat. <strong>{cat}</strong> · Rep. <strong>{rep}</strong> · Zona <strong>{zona}</strong>) {frec_frase}.",
+            "cierre_html": "No hay visitas detalladas en el período seleccionado para auditar el cierre del objetivo anterior.",
+            "estado_tag": "Sin visitas en detalle",
+            "estado_tone": "neu",
+            "action_html": f"Definir un objetivo claro desde la próxima visita para <strong>{nombre}</strong> y verificar su cierre en el siguiente contacto.",
         }
 
     eval_df = df_trans[df_trans["Estado_Alineacion"] != "No evaluable"]
@@ -586,33 +593,37 @@ def generate_physician_year_story(med_row, df_trans, cycles_sel):
         pct_cierre = round((n_al / n_eval) * 100.0)
         if pct_cierre >= 70 and n_desv == 0:
             cierre_frase = (
-                f"**Sí hubo cierre consistente del objetivo de la visita anterior**: **{n_al} de {n_eval}** "
-                f"transiciones evaluables (**{pct_cierre}%**) retomaron y cerraron el foco/objetivo previo"
+                f"<strong>Sí hubo cierre consistente del objetivo anterior:</strong> <strong>{n_al} de {n_eval}</strong> "
+                f"transiciones evaluables (<strong>{pct_cierre}%</strong>) retomaron y cerraron el objetivo previo"
                 + (f" (además de {n_par} con seguimiento parcial)" if n_par > 0 else "")
                 + "."
             )
-            coherencia_veredicto = "coherencia alta y continuidad real entre visitas"
+            estado_tag = "Cierre consistente"
+            estado_tone = "ok"
         elif (n_al + n_par) >= n_eval * 0.5 and n_desv <= 1:
             cierre_frase = (
-                f"**El cierre del objetivo previo fue parcial/irregular**: de **{n_eval}** transiciones evaluables, "
-                f"**{n_al}** cerraron con claridad el objetivo anterior, **{n_par}** lo retomaron "
-                f"a medias y **{n_desv}** dejaron sin cierre ni seguimiento el objetivo previo."
+                f"<strong>Cierre parcial/irregular del objetivo anterior:</strong> de <strong>{n_eval}</strong> transiciones evaluables, "
+                f"<strong>{n_al}</strong> cerraron con claridad el objetivo previo, <strong>{n_par}</strong> lo retomaron "
+                f"a medias y <strong>{n_desv}</strong> quedaron sin cierre ni seguimiento."
             )
-            coherencia_veredicto = "coherencia parcial entre visitas"
+            estado_tag = "Cierre parcial"
+            estado_tone = "warn"
         else:
             cierre_frase = (
-                f"**No hubo cierre adecuado del objetivo de la visita anterior**: en **{n_desv} de {n_eval}** "
-                f"transiciones evaluables se cambió el rumbo o faltó seguimiento al objetivo previo (frente a "
-                f"**{n_al}** con cierre alineado y **{n_par}** parciales)."
+                f"<strong>Falta de cierre del objetivo anterior:</strong> en <strong>{n_desv} de {n_eval}</strong> "
+                f"transiciones evaluables hubo desvío o falta de seguimiento frente al objetivo previo (frente a "
+                f"<strong>{n_al}</strong> cerradas y <strong>{n_par}</strong> parciales)."
             )
-            coherencia_veredicto = "baja coherencia por falta de cierre del objetivo previo"
+            estado_tag = "Cierre deficiente"
+            estado_tone = "bad"
     else:
         pct_cierre = 0
         cierre_frase = (
-            f"De **{len(df_trans)} visitas**, **{n_no_eval}** no permitieron auditar el cierre del objetivo anterior "
-            f"(por ser la primera visita, tener objetivo previo genérico/no específico o comentarios repetidos/vacíos)."
+            f"De <strong>{len(df_trans)} visitas</strong>, <strong>{n_no_eval}</strong> no permitieron auditar el cierre del objetivo anterior "
+            f"(por ser la primera visita, tener objetivo previo genérico o comentarios repetidos/vacíos)."
         )
-        coherencia_veredicto = "sin base evaluable suficiente de cierre de objetivos"
+        estado_tag = "Base no evaluable"
+        estado_tone = "neu"
 
     last_row = df_trans.iloc[-1]
     last_obj_prev = str(last_row.get("Objetivo_Previo", "") or "").strip()
@@ -623,43 +634,46 @@ def generate_physician_year_story(med_row, df_trans, cycles_sel):
 
     if last_obj_prev and last_estado != "No evaluable":
         cierre_detalle = (
-            f"En la última transición auditada, el objetivo previo (*«{last_obj_prev}»*) quedó en estado **{last_estado}**."
+            f"Última transición auditada: el objetivo previo <em>«{last_obj_prev}»</em> quedó en <strong>{last_estado}</strong>."
         )
     elif last_obj_prev:
         cierre_detalle = (
-            f"El último objetivo previo registrado fue *«{last_obj_prev}»*, con transición marcada como **{last_estado}**."
+            f"Último objetivo previo registrado: <em>«{last_obj_prev}»</em> (transición: <strong>{last_estado}</strong>)."
         )
     else:
-        cierre_detalle = "No se registró un objetivo previo específico en la última transición."
+        cierre_detalle = "Sin objetivo previo específico registrado en la última transición."
 
     if act_first == act_last:
-        act_frase = f"Actitud médica estable en **{act_last}**."
+        act_frase = f"Actitud médica estable en <strong>{act_last}</strong>."
     else:
-        act_frase = f"Actitud médica: pasó de **{act_first}** a **{act_last}**."
+        act_frase = f"Actitud médica: pasó de <strong>{act_first}</strong> a <strong>{act_last}</strong>."
 
     if n_desv > 0 or (n_eval > 0 and pct_cierre < 60):
-        accion = (
-            f"Prioridad **{prio}**: exigir que la próxima visita abra verificando y cerrando el objetivo anterior antes de "
-            f"plantear uno nuevo"
-            + (f" (*«{last_obj_curr}»*)." if last_obj_curr else ".")
+        accion_html = (
+            f"Exigir que la próxima visita abra verificando y cerrando el objetivo anterior antes de plantear uno nuevo"
+            + (f" (<em>«{last_obj_curr}»</em>)." if last_obj_curr else ".")
         )
     else:
-        accion = (
-            f"Prioridad **{prio}**: mantener la disciplina de cierre del objetivo previo y avanzar al siguiente paso"
-            + (f" (*«{last_obj_curr}»*)." if last_obj_curr else ".")
+        accion_html = (
+            f"Mantener la disciplina de cierre del objetivo previo y avanzar al siguiente paso"
+            + (f" (<em>«{last_obj_curr}»</em>)." if last_obj_curr else ".")
         )
 
-    story_md = (
-        f"En **{rango_ciclos}**, **{nombre}** (*{esp}*, Cat. **{cat}**, rep. **{rep}**, zona **{zona}**) {frec_frase}, "
-        f"mostrando **{coherencia_veredicto}**. {cierre_frase} {cierre_detalle} {act_frase}"
+    cobertura_html = (
+        f"En <strong>{rango_ciclos}</strong>, <strong>{nombre}</strong> "
+        f"(<em>{esp}</em> · Cat. <strong>{cat}</strong> · Rep. <strong>{rep}</strong> · Zona <strong>{zona}</strong>) {frec_frase}."
     )
+    cierre_html = f"{cierre_frase} {cierre_detalle} {act_frase}"
 
     return {
-        "headline": f"Historia Anual · {nombre} ({codigo}) — Prioridad {prio}",
-        "story": story_md,
-        "action": accion,
+        "headline": f"Historia Anual · {nombre} ({codigo})",
+        "prio": prio,
+        "cobertura_html": cobertura_html,
+        "cierre_html": cierre_html,
+        "estado_tag": estado_tag,
+        "estado_tone": estado_tone,
+        "action_html": accion_html,
     }
-
 
 st.markdown(
     """
@@ -900,12 +914,37 @@ with tab_ficha:
         df_trans = evaluate_transitions_for_physician(df_m_u)
         story_obj = generate_physician_year_story(med_row, df_trans, cycles_sel)
 
+        _tone_cls = {
+            "ok": "badge-ok",
+            "warn": "badge-warn",
+            "bad": "badge-bad",
+            "neu": "badge-neu",
+        }.get(story_obj.get("estado_tone", "neu"), "badge-neu")
+
         st.markdown(
             f"""
             <div class="story-card">
-                <div class="story-title">{story_obj["headline"]}</div>
-                <div class="story-body">{story_obj["story"]}</div>
-                <div class="story-action"><strong>Enfoque para la próxima visita:</strong> {story_obj["action"]}</div>
+                <div class="story-top">
+                    <div class="story-title">{story_obj["headline"]}</div>
+                    <div class="story-badges">
+                        <span class="{_tone_cls}">{story_obj["estado_tag"]}</span>
+                        <span class="badge-prio">Prioridad: {story_obj["prio"]}</span>
+                    </div>
+                </div>
+                <div class="story-grid">
+                    <div class="story-block">
+                        <div class="story-label">Cobertura y Frecuencia Anual</div>
+                        <div class="story-text">{story_obj["cobertura_html"]}</div>
+                    </div>
+                    <div class="story-block">
+                        <div class="story-label">Cierre de Objetivo Anterior y Actitud</div>
+                        <div class="story-text">{story_obj["cierre_html"]}</div>
+                    </div>
+                </div>
+                <div class="story-action">
+                    <div class="story-label" style="color:#F9A8D4;margin-bottom:3px;">Próxima Visita</div>
+                    <div>{story_obj["action_html"]}</div>
+                </div>
             </div>
             """,
             unsafe_allow_html=True,
