@@ -2,6 +2,7 @@ import glob
 import os
 import re
 import unicodedata
+import zipfile
 from io import BytesIO
 import numpy as np
 import pandas as pd
@@ -22,10 +23,10 @@ st.markdown(
     .ph-header { padding-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,0.12); margin-bottom: 18px; }
     .ph-title { color: #E6007E; font-size: 28px; font-weight: 700; margin: 0; }
     .ph-sub { color: #A0AEC0; font-size: 13px; }
-    .story-card { background: #232B3E; border-left: 4px solid #E6007E; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+    .story-card { background: #232B3E; border-left: 5px solid #E6007E; border-radius: 10px; padding: 14px 16px; margin: 12px 0 16px 0; }
     .story-title { font-size: 16px; font-weight: 700; color: #F8FAFC; margin-bottom: 6px; }
-    .story-body { font-size: 14px; line-height: 1.5; color: #E2E8F0; margin-bottom: 8px; }
-    .story-action { font-size: 13px; color: #FBB6CE; background: rgba(230,0,126,0.12); padding: 8px 12px; border-radius: 8px; }
+    .story-body { font-size: 14px; line-height: 1.55; color: #E2E8F0; margin-bottom: 10px; }
+    .story-action { font-size: 13px; color: #FBB6CE; background: rgba(230,0,126,0.14); padding: 8px 12px; border-radius: 8px; }
     .cycle-card { background: #273044; border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
     .badge-ok { background: #1E6F50; color: #D4F8E8; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
     .badge-warn { background: #8A5A00; color: #FFF3CD; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
@@ -35,19 +36,6 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-
-ATTITUDE_ORDER = [
-    "Aceptación",
-    "Indiferencia (Prod. actual)",
-    "Indiferencia (No necesario)",
-    "Indiferencia",
-    "Escepticismo",
-    "Objeción (Concepto falso)",
-    "Objeción (Desventaja real)",
-    "Objeción",
-    "Evasivo",
-    "Sin registro",
-]
 
 ATTITUDE_RANK_MAP = {
     "Aceptación": 5,
@@ -514,7 +502,7 @@ def compute_all_transitions_summary(df_unique_visits, cycles_tuple):
     if df_unique_visits is None or len(df_unique_visits) == 0:
         return pd.DataFrame(), pd.DataFrame()
     cycles_set = set(cycles_tuple)
-    df_sub = df_unique_visits[df_unique_visits["Ciclo_Clean"].isin(cycles_set)].copy() if "Ciclo_Clean" in df_sub_check(df_unique_visits) else df_unique_visits.copy()
+    df_sub = df_unique_visits[df_unique_visits["Ciclo_Clean"].isin(cycles_set)].copy() if "Ciclo_Clean" in df_unique_visits.columns else df_unique_visits.copy()
     all_trans = []
     for (c_norm, rep_norm), grp in df_sub.groupby(["Cod_Norm", "Rep_Norm"], dropna=False):
         t_df = evaluate_transitions_for_physician(grp)
@@ -539,12 +527,6 @@ def compute_all_transitions_summary(df_unique_visits, cycles_tuple):
     )
     agg_med["Actitud_Promedio_Num"] = agg_med["Actitud_Promedio_Num"].round(2)
     return df_all_t, agg_med
-
-
-def df_sub_check(df):
-    return df.columns if df is not None else []
-
-
 
 
 def generate_physician_year_story(med_row, df_trans, cycles_sel):
@@ -590,7 +572,6 @@ def generate_physician_year_story(med_row, df_trans, cycles_sel):
                 f"En **{rango_ciclos}**, **{nombre}** (*{esp}*, Cat. **{cat}**, rep. **{rep}**, zona **{zona}**) "
                 f"{frec_frase}. No hay visitas detalladas en el período seleccionado para auditar el cierre del objetivo anterior."
             ),
-            "cierre_obj": "Sin transiciones evaluables por falta de visitas registradas.",
             "action": f"Prioridad **{prio}**: definir un objetivo claro desde la próxima visita para **{nombre}** y asegurar su cierre en la siguiente.",
         }
 
@@ -601,43 +582,38 @@ def generate_physician_year_story(med_row, df_trans, cycles_sel):
     n_desv = int((df_trans["Estado_Alineacion"] == "Desviada / Sin seguimiento").sum())
     n_no_eval = int((df_trans["Estado_Alineacion"] == "No evaluable").sum())
 
-    # Focus explicitly on closing/following up on the previous visit's objective
     if n_eval > 0:
-        cerrados_plenos = n_al
-        cerrados_parcial = n_par
-        sin_cierre = n_desv
-        pct_cierre = round((cerrados_plenos / n_eval) * 100.0)
-
-        if pct_cierre >= 70 and sin_cierre == 0:
+        pct_cierre = round((n_al / n_eval) * 100.0)
+        if pct_cierre >= 70 and n_desv == 0:
             cierre_frase = (
-                f"**Sí hubo cierre consistente del objetivo de la visita anterior**: **{cerrados_plenos} de {n_eval}** "
+                f"**Sí hubo cierre consistente del objetivo de la visita anterior**: **{n_al} de {n_eval}** "
                 f"transiciones evaluables (**{pct_cierre}%**) retomaron y cerraron el foco/objetivo previo"
-                + (f" (además de {cerrados_parcial} con seguimiento parcial)" if cerrados_parcial > 0 else "")
+                + (f" (además de {n_par} con seguimiento parcial)" if n_par > 0 else "")
                 + "."
             )
             coherencia_veredicto = "coherencia alta y continuidad real entre visitas"
-        elif (cerrados_plenos + cerrados_parcial) >= n_eval * 0.5 and sin_cierre <= 1:
+        elif (n_al + n_par) >= n_eval * 0.5 and n_desv <= 1:
             cierre_frase = (
                 f"**El cierre del objetivo previo fue parcial/irregular**: de **{n_eval}** transiciones evaluables, "
-                f"**{cerrados_plenos}** cerraron con claridad el objetivo anterior, **{cerrados_parcial}** lo retomaron "
-                f"a medias y **{sin_cierre}** dejaron sin cierre ni seguimiento el objetivo previo."
+                f"**{n_al}** cerraron con claridad el objetivo anterior, **{n_par}** lo retomaron "
+                f"a medias y **{n_desv}** dejaron sin cierre ni seguimiento el objetivo previo."
             )
             coherencia_veredicto = "coherencia parcial entre visitas"
         else:
             cierre_frase = (
-                f"**No hubo cierre adecuado del objetivo de la visita anterior**: en **{sin_cierre} de {n_eval}** "
+                f"**No hubo cierre adecuado del objetivo de la visita anterior**: en **{n_desv} de {n_eval}** "
                 f"transiciones evaluables se cambió el rumbo o faltó seguimiento al objetivo previo (frente a "
-                f"**{cerrados_plenos}** con cierre alineado y **{cerrados_parcial}** parciales)."
+                f"**{n_al}** con cierre alineado y **{n_par}** parciales)."
             )
             coherencia_veredicto = "baja coherencia por falta de cierre del objetivo previo"
     else:
+        pct_cierre = 0
         cierre_frase = (
             f"De **{len(df_trans)} visitas**, **{n_no_eval}** no permitieron auditar el cierre del objetivo anterior "
             f"(por ser la primera visita, tener objetivo previo genérico/no específico o comentarios repetidos/vacíos)."
         )
         coherencia_veredicto = "sin base evaluable suficiente de cierre de objetivos"
 
-    # Highlight last concrete previous objective and whether it was closed in the last visit
     last_row = df_trans.iloc[-1]
     last_obj_prev = str(last_row.get("Objetivo_Previo", "") or "").strip()
     last_estado = str(last_row.get("Estado_Alineacion", "No evaluable") or "No evaluable")
@@ -907,6 +883,34 @@ with tab_ficha:
         m3.metric("Ciclos Cumplidos", f"{int(med_row['Ciclos_Cumplidos'])} / {int(med_row['Ciclos_Activos'])}")
         m4.metric("Prioridad de Revisión", med_row["Prioridad"])
 
+        df_m_u = pd.DataFrame()
+        if len(df_unique_visits) > 0:
+            mr_key = med_row["Medico_Rep_Key"]
+            c_norm = med_row["Cod_Norm"]
+            df_m_u = df_unique_visits[
+                (df_unique_visits["Medico_Rep_Key"] == mr_key)
+                & (df_unique_visits["Ciclo_Clean"].isin(cycles_sel))
+            ].copy()
+            if len(df_m_u) == 0 and c_norm:
+                df_m_u = df_unique_visits[
+                    (df_unique_visits["Cod_Norm"] == c_norm)
+                    & (df_unique_visits["Ciclo_Clean"].isin(cycles_sel))
+                ].copy()
+
+        df_trans = evaluate_transitions_for_physician(df_m_u)
+        story_obj = generate_physician_year_story(med_row, df_trans, cycles_sel)
+
+        st.markdown(
+            f"""
+            <div class="story-card">
+                <div class="story-title">{story_obj["headline"]}</div>
+                <div class="story-body">{story_obj["story"]}</div>
+                <div class="story-action"><strong>Enfoque para la próxima visita:</strong> {story_obj["action"]}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
         st.markdown("### Línea de Tiempo por Ciclo (# Cts zona vs. Visitas Reales en Detalle)")
         cols_per_row = 3
         for start_i in range(0, len(cycles_sel), cols_per_row):
@@ -947,63 +951,47 @@ with tab_ficha:
                         unsafe_allow_html=True,
                     )
 
-        st.markdown("### Detalle de Visitas y Evaluación de Alineación ($V_n \rightarrow V_{n+1}$)")
-        if len(df_unique_visits) > 0:
-            mr_key = med_row["Medico_Rep_Key"]
-            c_norm = med_row["Cod_Norm"]
-            df_m_u = df_unique_visits[
-                (df_unique_visits["Medico_Rep_Key"] == mr_key)
-                & (df_unique_visits["Ciclo_Clean"].isin(cycles_sel))
-            ].copy()
-            if len(df_m_u) == 0 and c_norm:
-                df_m_u = df_unique_visits[
-                    (df_unique_visits["Cod_Norm"] == c_norm)
-                    & (df_unique_visits["Ciclo_Clean"].isin(cycles_sel))
-                ].copy()
+        st.markdown("### Detalle de Visitas y Evaluación de Alineación (Visita n → Visita n+1)")
+        if len(df_trans) > 0:
+            g_col1, g_col2 = st.columns(2)
+            with g_col1:
+                fig_med_act = px.line(
+                    df_trans,
+                    x="Visita_#",
+                    y="Actitud_Nivel",
+                    markers=True,
+                    hover_data=["Ciclo", "Fecha_Visita", "Actitud", "Productos"],
+                    template="plotly_dark",
+                    title="Evolución de Actitud Médica por Visita",
+                )
+                fig_med_act.update_layout(
+                    paper_bgcolor="#1C202C",
+                    plot_bgcolor="#273044",
+                    height=300,
+                    yaxis=dict(tickmode="array", tickvals=[0, 1, 2, 3, 5], ticktext=["Sin reg.", "Objeción", "Escépt./Evas.", "Indiferencia", "Aceptación"], range=[-0.5, 5.5]),
+                )
+                st.plotly_chart(fig_med_act, use_container_width=True)
 
-            df_trans = evaluate_transitions_for_physician(df_m_u)
-            if len(df_trans) > 0:
-                g_col1, g_col2 = st.columns(2)
-                with g_col1:
-                    fig_med_act = px.line(
-                        df_trans,
-                        x="Visita_#",
-                        y="Actitud_Nivel",
-                        markers=True,
-                        hover_data=["Ciclo", "Fecha_Visita", "Actitud", "Productos"],
-                        template="plotly_dark",
-                        title="Evolución de Actitud Médica por Visita",
-                    )
-                    fig_med_act.update_layout(
-                        paper_bgcolor="#1C202C",
-                        plot_bgcolor="#273044",
-                        height=300,
-                        yaxis=dict(tickmode="array", tickvals=[0, 1, 2, 3, 5], ticktext=["Sin reg.", "Objeción", "Escépt./Evas.", "Indiferencia", "Aceptación"], range=[-0.5, 5.5]),
-                    )
-                    st.plotly_chart(fig_med_act, use_container_width=True)
+            with g_col2:
+                al_cnt = df_trans["Estado_Alineacion"].value_counts().reset_index()
+                al_cnt.columns = ["Estado_Alineacion", "Cantidad"]
+                fig_med_al = px.bar(
+                    al_cnt,
+                    x="Estado_Alineacion",
+                    y="Cantidad",
+                    color="Estado_Alineacion",
+                    color_discrete_map=ALIGNMENT_COLOR_MAP,
+                    text="Cantidad",
+                    template="plotly_dark",
+                    title="Distribución de Estados de Alineación (Médico)",
+                )
+                fig_med_al.update_traces(textposition="outside")
+                fig_med_al.update_layout(paper_bgcolor="#1C202C", plot_bgcolor="#273044", height=300, showlegend=False)
+                st.plotly_chart(fig_med_al, use_container_width=True)
 
-                with g_col2:
-                    al_cnt = df_trans["Estado_Alineacion"].value_counts().reset_index()
-                    al_cnt.columns = ["Estado_Alineacion", "Cantidad"]
-                    fig_med_al = px.bar(
-                        al_cnt,
-                        x="Estado_Alineacion",
-                        y="Cantidad",
-                        color="Estado_Alineacion",
-                        color_discrete_map=ALIGNMENT_COLOR_MAP,
-                        text="Cantidad",
-                        template="plotly_dark",
-                        title="Distribución de Estados de Alineación (Médico)",
-                    )
-                    fig_med_al.update_traces(textposition="outside")
-                    fig_med_al.update_layout(paper_bgcolor="#1C202C", plot_bgcolor="#273044", height=300, showlegend=False)
-                    st.plotly_chart(fig_med_al, use_container_width=True)
-
-                st.dataframe(df_trans.drop(columns=["Actitud_Nivel"]), use_container_width=True, hide_index=True)
-            else:
-                st.info("No hay visitas registradas en los reportes detallados para este médico en los ciclos seleccionados.")
+            st.dataframe(df_trans.drop(columns=["Actitud_Nivel"]), use_container_width=True, hide_index=True)
         else:
-            st.info("Carga o verifica los reportes detallados (`2026-*.xls`) para ver el conteo real y detalle de visitas.")
+            st.info("No hay visitas registradas en los reportes detallados para este médico en los ciclos seleccionados.")
 
 with tab_matriz:
     st.subheader("Ranking de Médicos por Prioridad de Revisión")
@@ -1101,7 +1089,6 @@ with tab_graficos:
                 fig_al_rep.update_layout(paper_bgcolor="#1C202C", plot_bgcolor="#273044", height=max(420, df_al_rep["Representante_Label"].nunique() * 26), yaxis=dict(categoryorder="total ascending"))
                 st.plotly_chart(fig_al_rep, use_container_width=True)
 
-            # Cycle evolution of attitude across selected cycles and selected representative
             st.markdown("#### Evolución de Actitud por Ciclo (Filtro por Representante Seleccionado)")
             rep_options_list = sorted(df_t_f["Representante_Label"].dropna().unique().tolist())
             sel_rep_evol = st.selectbox(
