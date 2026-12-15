@@ -22,6 +22,10 @@ st.markdown(
     .ph-header { padding-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,0.12); margin-bottom: 18px; }
     .ph-title { color: #E6007E; font-size: 28px; font-weight: 700; margin: 0; }
     .ph-sub { color: #A0AEC0; font-size: 13px; }
+    .story-card { background: #232B3E; border-left: 4px solid #E6007E; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+    .story-title { font-size: 16px; font-weight: 700; color: #F8FAFC; margin-bottom: 6px; }
+    .story-body { font-size: 14px; line-height: 1.5; color: #E2E8F0; margin-bottom: 8px; }
+    .story-action { font-size: 13px; color: #FBB6CE; background: rgba(230,0,126,0.12); padding: 8px 12px; border-radius: 8px; }
     .cycle-card { background: #273044; border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
     .badge-ok { background: #1E6F50; color: #D4F8E8; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
     .badge-warn { background: #8A5A00; color: #FFF3CD; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
@@ -539,6 +543,146 @@ def compute_all_transitions_summary(df_unique_visits, cycles_tuple):
 
 def df_sub_check(df):
     return df.columns if df is not None else []
+
+
+
+
+def generate_physician_year_story(med_row, df_trans, cycles_sel):
+    nombre = str(med_row.get("Nombre", "Médico") or "Médico").strip()
+    codigo = str(med_row.get("Código", "-") or "-").strip()
+    esp = str(med_row.get("Especialidad", "-") or "-").strip()
+    cat = str(med_row.get("Categoría", "-") or "-").strip()
+    rep = str(med_row.get("Representante", "-") or "-").strip()
+    zona = str(med_row.get("Zona", "-") or "-").strip()
+
+    cts_tot = int(med_row.get("Contactos_Activos", 0) or 0)
+    vis_tot = int(med_row.get("Visitas_Reales", 0) or 0)
+    pct_eff = float(med_row.get("Pct_Cumpl_Efectivo", 0.0) or 0.0)
+    c_cumpl = int(med_row.get("Ciclos_Cumplidos", 0) or 0)
+    c_act = int(med_row.get("Ciclos_Activos", 0) or 0)
+    c_sin = int(med_row.get("Ciclos_Sin_Visita", 0) or 0)
+    prio = str(med_row.get("Prioridad", "Media") or "Media")
+
+    n_ciclos = len(cycles_sel) if cycles_sel else 0
+    rango_ciclos = (
+        f"{cycles_sel[0]} a {cycles_sel[-1]}"
+        if n_ciclos >= 2
+        else (cycles_sel[0] if n_ciclos == 1 else "el período")
+    )
+
+    if c_act > 0:
+        frec_frase = (
+            f"sumó **{vis_tot} visitas reales** frente a **{cts_tot} contactos activos** en {c_act} ciclos con actividad "
+            f"(**{pct_eff:.1f}%** de cumplimiento efectivo; **{c_cumpl}/{c_act}** ciclos cumplidos"
+            + (f" y **{c_sin}** sin visita" if c_sin > 0 else "")
+            + ")"
+        )
+    else:
+        frec_frase = (
+            f"registró **{vis_tot} visitas reales** en los reportes detallados sin contactos activos positivos "
+            f"reportados en el marco"
+        )
+
+    if df_trans is None or len(df_trans) == 0:
+        return {
+            "headline": f"Historia Anual · {nombre} ({codigo}) — Prioridad {prio}",
+            "story": (
+                f"En **{rango_ciclos}**, **{nombre}** (*{esp}*, Cat. **{cat}**, rep. **{rep}**, zona **{zona}**) "
+                f"{frec_frase}. No hay visitas detalladas en el período seleccionado para auditar el cierre del objetivo anterior."
+            ),
+            "cierre_obj": "Sin transiciones evaluables por falta de visitas registradas.",
+            "action": f"Prioridad **{prio}**: definir un objetivo claro desde la próxima visita para **{nombre}** y asegurar su cierre en la siguiente.",
+        }
+
+    eval_df = df_trans[df_trans["Estado_Alineacion"] != "No evaluable"]
+    n_eval = len(eval_df)
+    n_al = int((df_trans["Estado_Alineacion"] == "Alineada").sum())
+    n_par = int((df_trans["Estado_Alineacion"] == "Alineación parcial").sum())
+    n_desv = int((df_trans["Estado_Alineacion"] == "Desviada / Sin seguimiento").sum())
+    n_no_eval = int((df_trans["Estado_Alineacion"] == "No evaluable").sum())
+
+    # Focus explicitly on closing/following up on the previous visit's objective
+    if n_eval > 0:
+        cerrados_plenos = n_al
+        cerrados_parcial = n_par
+        sin_cierre = n_desv
+        pct_cierre = round((cerrados_plenos / n_eval) * 100.0)
+
+        if pct_cierre >= 70 and sin_cierre == 0:
+            cierre_frase = (
+                f"**Sí hubo cierre consistente del objetivo de la visita anterior**: **{cerrados_plenos} de {n_eval}** "
+                f"transiciones evaluables (**{pct_cierre}%**) retomaron y cerraron el foco/objetivo previo"
+                + (f" (además de {cerrados_parcial} con seguimiento parcial)" if cerrados_parcial > 0 else "")
+                + "."
+            )
+            coherencia_veredicto = "coherencia alta y continuidad real entre visitas"
+        elif (cerrados_plenos + cerrados_parcial) >= n_eval * 0.5 and sin_cierre <= 1:
+            cierre_frase = (
+                f"**El cierre del objetivo previo fue parcial/irregular**: de **{n_eval}** transiciones evaluables, "
+                f"**{cerrados_plenos}** cerraron con claridad el objetivo anterior, **{cerrados_parcial}** lo retomaron "
+                f"a medias y **{sin_cierre}** dejaron sin cierre ni seguimiento el objetivo previo."
+            )
+            coherencia_veredicto = "coherencia parcial entre visitas"
+        else:
+            cierre_frase = (
+                f"**No hubo cierre adecuado del objetivo de la visita anterior**: en **{sin_cierre} de {n_eval}** "
+                f"transiciones evaluables se cambió el rumbo o faltó seguimiento al objetivo previo (frente a "
+                f"**{cerrados_plenos}** con cierre alineado y **{cerrados_parcial}** parciales)."
+            )
+            coherencia_veredicto = "baja coherencia por falta de cierre del objetivo previo"
+    else:
+        cierre_frase = (
+            f"De **{len(df_trans)} visitas**, **{n_no_eval}** no permitieron auditar el cierre del objetivo anterior "
+            f"(por ser la primera visita, tener objetivo previo genérico/no específico o comentarios repetidos/vacíos)."
+        )
+        coherencia_veredicto = "sin base evaluable suficiente de cierre de objetivos"
+
+    # Highlight last concrete previous objective and whether it was closed in the last visit
+    last_row = df_trans.iloc[-1]
+    last_obj_prev = str(last_row.get("Objetivo_Previo", "") or "").strip()
+    last_estado = str(last_row.get("Estado_Alineacion", "No evaluable") or "No evaluable")
+    last_obj_curr = str(last_row.get("Objetivo_Actual", "") or "").strip()
+    act_first = str(df_trans.iloc[0].get("Actitud", "Sin registro"))
+    act_last = str(last_row.get("Actitud", "Sin registro"))
+
+    if last_obj_prev and last_estado != "No evaluable":
+        cierre_detalle = (
+            f"En la última transición auditada, el objetivo previo (*«{last_obj_prev}»*) quedó en estado **{last_estado}**."
+        )
+    elif last_obj_prev:
+        cierre_detalle = (
+            f"El último objetivo previo registrado fue *«{last_obj_prev}»*, con transición marcada como **{last_estado}**."
+        )
+    else:
+        cierre_detalle = "No se registró un objetivo previo específico en la última transición."
+
+    if act_first == act_last:
+        act_frase = f"Actitud médica estable en **{act_last}**."
+    else:
+        act_frase = f"Actitud médica: pasó de **{act_first}** a **{act_last}**."
+
+    if n_desv > 0 or (n_eval > 0 and pct_cierre < 60):
+        accion = (
+            f"Prioridad **{prio}**: exigir que la próxima visita abra verificando y cerrando el objetivo anterior antes de "
+            f"plantear uno nuevo"
+            + (f" (*«{last_obj_curr}»*)." if last_obj_curr else ".")
+        )
+    else:
+        accion = (
+            f"Prioridad **{prio}**: mantener la disciplina de cierre del objetivo previo y avanzar al siguiente paso"
+            + (f" (*«{last_obj_curr}»*)." if last_obj_curr else ".")
+        )
+
+    story_md = (
+        f"En **{rango_ciclos}**, **{nombre}** (*{esp}*, Cat. **{cat}**, rep. **{rep}**, zona **{zona}**) {frec_frase}, "
+        f"mostrando **{coherencia_veredicto}**. {cierre_frase} {cierre_detalle} {act_frase}"
+    )
+
+    return {
+        "headline": f"Historia Anual · {nombre} ({codigo}) — Prioridad {prio}",
+        "story": story_md,
+        "action": accion,
+    }
 
 
 st.markdown(
