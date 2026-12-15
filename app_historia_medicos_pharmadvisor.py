@@ -38,6 +38,22 @@ st.markdown(
     .badge-bad { background: #7F1D1D; color: #FEE2E2; border: 1px solid #EF4444; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
     .badge-neu { background: #334155; color: #E2E8F0; border: 1px solid #64748B; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
     .badge-prio { background: #312E81; color: #E0E7FF; border: 1px solid #818CF8; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+
+    .reel-wrap { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 8px 4px 14px 4px; scroll-snap-type: x proximity; }
+    .reel-item { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+    .reel-card { width: 295px; min-height: 215px; background: linear-gradient(150deg, #222B3F 0%, #1B2233 100%); border: 1px solid rgba(148,163,184,0.20); border-radius: 11px; padding: 12px 14px; scroll-snap-align: start; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 6px 18px rgba(0,0,0,0.20); }
+    .reel-card-hdr { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid rgba(148,163,184,0.14); }
+    .reel-cyc { font-size: 14px; font-weight: 700; color: #F8FAFC; }
+    .reel-meta { font-size: 12px; color: #CBD5E1; margin-bottom: 6px; }
+    .reel-obj { font-size: 12.5px; line-height: 1.42; color: #E2E8F0; background: rgba(15,23,42,0.42); border-radius: 7px; padding: 7px 9px; margin-bottom: 6px; }
+    .reel-dates { font-size: 11.5px; color: #94A3B8; }
+    .reel-bridge { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 96px; max-width: 112px; text-align: center; gap: 4px; }
+    .reel-arrow { font-size: 18px; font-weight: 700; line-height: 1; }
+    .reel-bridge-lbl { font-size: 10.5px; font-weight: 700; line-height: 1.25; padding: 3px 7px; border-radius: 8px; }
+    .bridge-ok { background: rgba(46,204,113,0.16); color: #86EFAC; border: 1px solid rgba(46,204,113,0.4); }
+    .bridge-warn { background: rgba(243,156,18,0.16); color: #FDE68A; border: 1px solid rgba(243,156,18,0.4); }
+    .bridge-bad { background: rgba(231,76,60,0.16); color: #FCA5A5; border: 1px solid rgba(231,76,60,0.4); }
+    .bridge-neu { background: rgba(113,128,150,0.16); color: #CBD5E1; border: 1px solid rgba(113,128,150,0.35); }
     </style>
     """,
     unsafe_allow_html=True,
@@ -1197,45 +1213,97 @@ with tab_ficha:
             unsafe_allow_html=True,
         )
 
-        st.markdown("### Línea de Tiempo por Ciclo (# Cts zona vs. Visitas Reales en Detalle)")
-        cols_per_row = 3
-        for start_i in range(0, len(cycles_sel), cols_per_row):
-            grid_cols = st.columns(cols_per_row)
-            for offset in range(cols_per_row):
-                if start_i + offset >= len(cycles_sel):
-                    continue
-                cyc = cycles_sel[start_i + offset]
-                cts = int(med_row["_cycle_contacts"].get(cyc, 0) or 0)
-                vis = int(med_row["_cycle_visits"].get(cyc, 0) or 0)
-                dts = med_row["_cycle_visit_dates"].get(cyc, [])
-                is_vac = bool(med_row["_cycle_vac"].get(cyc, False))
+        st.markdown("### Carretele por Ciclo y Continuidad del Relato entre Ciclos")
+        st.caption("Desliza horizontalmente para recorrer cada ciclo y ver si entre un ciclo y el siguiente hubo continuidad del relato o quiebre/sin base.")
 
-                if is_vac:
-                    badge = "<span class='badge-neu'>VAC</span>"
-                elif cts > 0 and vis >= cts:
-                    badge = "<span class='badge-ok'>Cumplido</span>"
-                elif vis > 0:
-                    badge = "<span class='badge-warn'>Parcial</span>"
-                elif cts > 0:
-                    badge = "<span class='badge-bad'>Sin visita</span>"
-                else:
-                    badge = "<span class='badge-neu'>0 Cts</span>"
+        # Resumir por ciclo los objetivos y estados de alineacion evaluados en df_trans
+        cyc_trans_info = {}
+        if df_trans is not None and len(df_trans) > 0:
+            for c_val, grp_c in df_trans.groupby("Ciclo", sort=False):
+                c_key = str(c_val).strip()
+                objs_c = [str(x).strip() for x in grp_c["Objetivo_Actual"].tolist() if str(x).strip()]
+                est_c = grp_c["Estado_Alineacion"].tolist()
+                act_c = grp_c["Actitud"].tolist()
+                cyc_trans_info[c_key] = {
+                    "ultimo_obj": objs_c[-1] if objs_c else "Sin objetivo registrado",
+                    "ultima_act": act_c[-1] if act_c else "Sin registro",
+                    "estados": est_c,
+                }
 
-                fechas_txt = ", ".join(dts) if dts else ("Sin visitas en reporte detallado" if not is_vac else "Vacaciones")
-                with grid_cols[offset]:
-                    st.markdown(
-                        f"""
-                        <div class="cycle-card">
-                            <div style="display:flex;justify-content:space-between;align-items:center;">
-                                <strong>Ciclo {cyc}</strong>
-                                {badge}
-                            </div>
-                            <div style="margin-top:6px;font-size:13px;">Visitas reales: <strong>{vis}</strong> | Contactos activos (# Cts): <strong>{cts}</strong></div>
-                            <div style="margin-top:4px;font-size:12px;color:#CBD5E0;">Fechas visitas: {fechas_txt}</div>
+        reel_chunks = []
+        for idx_c, cyc in enumerate(cycles_sel):
+            cts = int(med_row["_cycle_contacts"].get(cyc, 0) or 0)
+            vis = int(med_row["_cycle_visits"].get(cyc, 0) or 0)
+            dts = med_row["_cycle_visit_dates"].get(cyc, [])
+            is_vac = bool(med_row["_cycle_vac"].get(cyc, False))
+
+            if is_vac:
+                badge = "<span class='badge-neu'>VAC</span>"
+            elif cts > 0 and vis >= cts:
+                badge = "<span class='badge-ok'>Cumplido</span>"
+            elif vis > 0:
+                badge = "<span class='badge-warn'>Parcial</span>"
+            elif cts > 0:
+                badge = "<span class='badge-bad'>Sin visita</span>"
+            else:
+                badge = "<span class='badge-neu'>0 Cts</span>"
+
+            fechas_txt = ", ".join(dts) if dts else ("Sin visitas en reporte detallado" if not is_vac else "Vacaciones")
+            info_c = cyc_trans_info.get(str(cyc).strip(), {})
+            obj_c = info_c.get("ultimo_obj", "Sin objetivo en detalle")
+            act_c_lbl = info_c.get("ultima_act", "Sin registro")
+
+            card_html = f"""
+            <div class="reel-item">
+                <div class="reel-card">
+                    <div>
+                        <div class="reel-card-hdr">
+                            <span class="reel-cyc">Ciclo {cyc}</span>
+                            {badge}
                         </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+                        <div class="reel-meta">Visitas: <strong>{vis}</strong> · # Cts: <strong>{cts}</strong> · Actitud: <strong>{act_c_lbl}</strong></div>
+                        <div class="reel-obj"><strong>Objetivo:</strong> <em>{obj_c}</em></div>
+                    </div>
+                    <div class="reel-dates"><strong>Fechas:</strong> {fechas_txt}</div>
+                </div>
+            """
+
+            if idx_c < len(cycles_sel) - 1:
+                nxt_cyc = cycles_sel[idx_c + 1]
+                nxt_info = cyc_trans_info.get(str(nxt_cyc).strip(), {})
+                nxt_estados = nxt_info.get("estados", [])
+
+                if "Alineada" in nxt_estados:
+                    b_cls = "bridge-ok"
+                    b_txt = "Continuidad clara"
+                    arr_col = "#2ECC71"
+                elif "Alineación parcial" in nxt_estados:
+                    b_cls = "bridge-warn"
+                    b_txt = "Continuidad parcial"
+                    arr_col = "#F39C12"
+                elif "Desviada / Sin seguimiento" in nxt_estados:
+                    b_cls = "bridge-bad"
+                    b_txt = "Quiebre / Sin cierre"
+                    arr_col = "#E74C3C"
+                else:
+                    b_cls = "bridge-neu"
+                    b_txt = "Sin base / No eval."
+                    arr_col = "#94A3B8"
+
+                card_html += f"""
+                <div class="reel-bridge" title="Transición hacia {nxt_cyc}">
+                    <span class="reel-arrow" style="color:{arr_col};">→</span>
+                    <span class="reel-bridge-lbl {b_cls}">{b_txt}</span>
+                </div>
+                """
+
+            card_html += "</div>"
+            reel_chunks.append(card_html)
+
+        st.markdown(
+            f'<div class="reel-wrap">{"".join(reel_chunks)}</div>',
+            unsafe_allow_html=True,
+        )
 
         st.markdown("### Detalle de Visitas y Evaluación de Alineación (Visita n → Visita n+1)")
         if len(df_trans) > 0:
